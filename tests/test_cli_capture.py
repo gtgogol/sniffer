@@ -134,7 +134,7 @@ def test_traffic_stats_count_only_matching_ip_packets(
     cap = MagicMock()
     cap.__enter__.return_value = cap
     cap.read.side_effect = [
-        RawPacket(frame, 0, "lo", 0, 772, len(frame)) for frame in frames
+        RawPacket(frame, 0, "lo", 0, 772, 100) for frame in frames
     ]
 
     with (
@@ -151,6 +151,15 @@ def test_traffic_stats_count_only_matching_ip_packets(
         "sniffer: top_src=2001:db8::1 (2)",
         "sniffer: top_dst=2001:db8::2 (2)",
         "sniffer: top_proto=UDP (3)",
+        "sniffer: src_ip=2001:db8::1 packets=2 bytes=200",
+        "sniffer: src_ip=10.0.0.1 packets=1 bytes=100",
+        "sniffer: dst_ip=2001:db8::2 packets=2 bytes=200",
+        "sniffer: dst_ip=10.0.0.2 packets=1 bytes=100",
+        "sniffer: protocol=UDP packets=3 bytes=300",
+        "sniffer: src_port=UDP/53000 packets=1 bytes=100",
+        "sniffer: src_port=UDP/12345 packets=1 bytes=100",
+        "sniffer: src_port=UDP/40000 packets=1 bytes=100",
+        "sniffer: dst_port=UDP/53 packets=3 bytes=300",
     ]
 
 
@@ -209,3 +218,5 @@ def test_stop_flag_exits_loop(
     assert ("top_src=2001:db8::1 (1)" if frames else "top_src=—") in err
     assert ("top_dst=2001:db8::2 (1)" if frames else "top_dst=—") in err
     assert "top_proto=—" in err
+    assert "protocol=" not in err
+    assert "_port=" not in err

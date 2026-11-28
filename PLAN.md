@@ -55,7 +55,7 @@ Stage-by-stage implementation plan. Mark completed items with `[x]`. Every stage
 - [x] `README.md` in Russian: installation, privileges (`sudo`), all flags, examples, limitations.
 
 ## Optional extensions (only after stage 7)
-- [x] `--stats`: top source IP, destination IP, and IP protocol after filtering.
+- [x] `--stats`: top source IP, destination IP, and IP protocol, plus packet and byte totals by address, transport port and IP protocol after filtering.
 - [ ] `or`, `not`, parentheses in the filter.
 - [ ] LINKTYPE_LINUX_SLL for capturing on all interfaces, including non-Ethernet ones.
 - [ ] File rotation by size (`-C MB`).
