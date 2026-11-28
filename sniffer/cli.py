@@ -1,4 +1,4 @@
-"""Command-line interface for the sniffer utility."""
+"""CLI: разбор аргументов, сигналы, основной цикл захвата."""
 
 from __future__ import annotations
 
@@ -12,20 +12,23 @@ from sniffer.capture import (
     ARPHRD_LOOPBACK,
     PACKET_OUTGOING,
     RawCapture,
+    RawPacket,
 )
 from sniffer.filter import Filter, FilterSyntaxError, parse_filter
 from sniffer.output import format_line, hexdump
 from sniffer.parse import parse
 from sniffer.pcap_writer import PcapWriter
 
-# Set by SIGINT/SIGTERM handlers; the capture loop checks this flag.
+# Обработчики сигналов только ставят флаг — из handler нельзя долго работать.
 _stop_requested = False
+
+# В pcap пишем только Ethernet и loopback (оба дают Ethernet-кадры).
 _ETHER_HTYPES = frozenset({ARPHRD_ETHER, ARPHRD_LOOPBACK})
 
 
 @dataclass(frozen=True, slots=True)
 class Args:
-    """Parsed command-line arguments."""
+    """Аргументы после argparse — удобнее таскать одним объектом."""
 
     interface: str | None
     write: str | None
@@ -41,9 +44,11 @@ def _positive_count(value: str) -> int:
     try:
         count = int(value)
     except ValueError as exc:
-        raise argparse.ArgumentTypeError(f"invalid integer: {value!r}") from exc
+        raise argparse.ArgumentTypeError(
+            f"неверное целое число: {value!r}"
+        ) from exc
     if count <= 0:
-        raise argparse.ArgumentTypeError(f"count must be > 0, got {count}")
+        raise argparse.ArgumentTypeError(f"count должен быть > 0, получено {count}")
     return count
 
 
@@ -51,33 +56,35 @@ def _snaplen(value: str) -> int:
     try:
         snaplen = int(value)
     except ValueError as exc:
-        raise argparse.ArgumentTypeError(f"invalid integer: {value!r}") from exc
+        raise argparse.ArgumentTypeError(
+            f"неверное целое число: {value!r}"
+        ) from exc
     if not 1 <= snaplen <= 262144:
         raise argparse.ArgumentTypeError(
-            f"snaplen must be in 1..262144, got {snaplen}"
+            f"snaplen должен быть в диапазоне 1..262144, получено {snaplen}"
         )
     return snaplen
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Build the argument parser with all sniffer flags."""
+    """Собрать argparse со всеми флагами sniffer."""
     parser = argparse.ArgumentParser(
         prog="sniffer",
-        description="Capture network traffic to the screen and/or a pcap file.",
+        description="Захват сетевого трафика на экран и/или в pcap-файл.",
     )
     parser.add_argument(
         "-i",
         "--interface",
         default=None,
         metavar="IFACE",
-        help="interface to capture on (default: all interfaces)",
+        help="интерфейс для захвата (по умолчанию: все интерфейсы)",
     )
     parser.add_argument(
         "-w",
         "--write",
         default=None,
         metavar="FILE",
-        help="write packets to a pcap file",
+        help="записать пакеты в pcap-файл",
     )
     parser.add_argument(
         "-c",
@@ -85,7 +92,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=_positive_count,
         default=None,
         metavar="N",
-        help="stop after N packets that passed the filter",
+        help="остановиться после N пакетов, прошедших фильтр",
     )
     parser.add_argument(
         "-s",
@@ -93,41 +100,38 @@ def build_parser() -> argparse.ArgumentParser:
         type=_snaplen,
         default=65535,
         metavar="LEN",
-        help="maximum stored length of each packet (default: 65535)",
+        help="максимальная сохраняемая длина пакета (по умолчанию: 65535)",
     )
     parser.add_argument(
         "-p",
         "--promisc",
         action="store_true",
-        help="enable promiscuous mode",
+        help="включить promiscuous mode",
     )
     parser.add_argument(
         "-x",
         "--hex",
         action="store_true",
-        help="print a hex/ASCII dump of each packet",
+        help="печатать hex/ASCII-дамп каждого пакета",
     )
     parser.add_argument(
         "-q",
         "--quiet",
         action="store_true",
-        help="do not print packets (only write to file and statistics)",
+        help="не печатать пакеты (только файл и статистика)",
     )
     parser.add_argument(
         "-f",
         "--filter",
         default=None,
         metavar="EXPR",
-        help='packet filter, e.g. "tcp and port 443"',
+        help='фильтр пакетов, например "tcp and port 443"',
     )
     return parser
 
 
 def parse_args(argv: list[str] | None = None) -> Args:
-    """Parse argv (or sys.argv[1:]) into an Args dataclass.
-
-    Invalid arguments cause the process to exit with code 2 (argparse default).
-    """
+    """Разобрать argv → Args. Ошибка аргументов → exit code 2."""
     parser = build_parser()
     ns = parser.parse_args(argv)
     return Args(
@@ -143,7 +147,7 @@ def parse_args(argv: list[str] | None = None) -> Args:
 
 
 def _request_stop(signum: int, frame: object | None) -> None:
-    """Signal handler: request a clean exit from the capture loop."""
+    """SIGINT/SIGTERM: попросить цикл завершиться без traceback."""
     global _stop_requested
     _stop_requested = True
 
@@ -153,13 +157,22 @@ def _install_signal_handlers() -> None:
     signal.signal(signal.SIGTERM, _request_stop)
 
 
+def _is_loopback_duplicate(pkt: RawPacket) -> bool:
+    """На lo ядро отдаёт каждый кадр дважды — исходящую копию отбрасываем."""
+    return pkt.hatype == ARPHRD_LOOPBACK and pkt.pkttype == PACKET_OUTGOING
+
+
+def _is_ethernet_frame(pkt: RawPacket) -> bool:
+    return pkt.hatype in _ETHER_HTYPES
+
+
 def run_capture(args: Args, packet_filter: Filter | None = None) -> int:
-    """Open the capture socket and run the main loop until stop or count."""
+    """Главный цикл: читать → (опц.) парсить/фильтровать → писать/печатать."""
     global _stop_requested
     _stop_requested = False
     _install_signal_handlers()
 
-    # Line-buffered stdout so real-time output is not delayed.
+    # Иначе print буферизуется блоками и «realtime» выглядит рывками.
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(line_buffering=True)
 
@@ -169,8 +182,10 @@ def run_capture(args: Args, packet_filter: Filter | None = None) -> int:
     skipped_non_eth = 0
     warned_ifaces: set[str] = set()
     writer: PcapWriter | None = None
-    # Parse only when needed: screen output and/or a filter.
+
+    # При -q без фильтра парсинг не нужен — пишем байты сразу в pcap.
     need_parse = (not args.quiet) or (packet_filter is not None)
+
     try:
         if args.write is not None:
             writer = PcapWriter(args.write, snaplen=args.snaplen)
@@ -184,24 +199,20 @@ def run_capture(args: Args, packet_filter: Filter | None = None) -> int:
             while not _stop_requested:
                 pkt = cap.read()
                 if pkt is None:
-                    continue
+                    continue  # timeout — просто проверяем флаг остановки снова
 
-                # On loopback each frame is delivered twice; keep ingress only.
-                if (
-                    pkt.hatype == ARPHRD_LOOPBACK
-                    and pkt.pkttype == PACKET_OUTGOING
-                ):
+                if _is_loopback_duplicate(pkt):
                     continue
 
                 captured += 1
 
-                is_ethernet = pkt.hatype in _ETHER_HTYPES
-                if not is_ethernet:
+                # Классический pcap у нас только для Ethernet-кадров.
+                if not _is_ethernet_frame(pkt):
                     skipped_non_eth += 1
                     if pkt.ifname not in warned_ifaces:
                         print(
-                            f"sniffer: skipping non-Ethernet link type "
-                            f"hatype={pkt.hatype} on {pkt.ifname}",
+                            f"sniffer: пропускаю не-Ethernet тип канала "
+                            f"hatype={pkt.hatype} на {pkt.ifname}",
                             file=sys.stderr,
                         )
                         warned_ifaces.add(pkt.ifname)
@@ -214,6 +225,7 @@ def run_capture(args: Args, packet_filter: Filter | None = None) -> int:
                         continue
 
                 passed += 1
+
                 if writer is not None:
                     writer.write(pkt.time_ns, pkt.data, orig_len=pkt.orig_len)
                     written = writer.written
@@ -226,11 +238,12 @@ def run_capture(args: Args, packet_filter: Filter | None = None) -> int:
 
                 if args.count is not None and passed >= args.count:
                     break
+
     except PermissionError:
         print(
-            "sniffer: permission denied opening AF_PACKET socket.\n"
-            "Hint: run with root privileges, e.g. "
-            "`sudo python3 -m sniffer ...`",
+            "sniffer: отказ в доступе при открытии сокета AF_PACKET.\n"
+            "Подсказка: запустите от root, например "
+            "sudo python3 -m sniffer ...",
             file=sys.stderr,
         )
         return 1
@@ -250,13 +263,15 @@ def run_capture(args: Args, packet_filter: Filter | None = None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Entry point used by ``python -m sniffer``."""
+    """Точка входа python -m sniffer."""
     args = parse_args(argv)
+
     packet_filter: Filter | None = None
     if args.filter is not None:
         try:
             packet_filter = parse_filter(args.filter)
         except FilterSyntaxError as exc:
-            print(f"sniffer: invalid filter: {exc}", file=sys.stderr)
+            print(f"sniffer: неверный фильтр: {exc}", file=sys.stderr)
             return 2
+
     return run_capture(args, packet_filter=packet_filter)

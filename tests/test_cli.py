@@ -107,5 +107,5 @@ def test_invalid_filter_exits_2(capsys: pytest.CaptureFixture[str]) -> None:
     rc = main(["-f", "tcp or udp"])
     assert rc == 2
     err = capsys.readouterr().err
-    assert "invalid filter" in err
+    assert "неверный фильтр" in err
     assert "or" in err

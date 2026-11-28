@@ -1,4 +1,4 @@
-"""Classic libpcap (microsecond) file writer."""
+"""Запись классического pcap (libpcap, микросекунды), не pcapng."""
 
 from __future__ import annotations
 
@@ -7,18 +7,20 @@ from pathlib import Path
 from types import TracebackType
 from typing import BinaryIO, Self
 
-# Precompiled little-endian layouts (AGENTS.md).
+# Формат заголовков зафиксирован little-endian («<»), как требует AGENTS.md.
+# Глобальный заголовок: magic, major, minor, thiszone, sigfigs, snaplen, linktype.
 _GLOBAL_HDR = struct.Struct("<IHHiIII")
+# Заголовок записи: ts_sec, ts_usec, incl_len, orig_len.
 _RECORD_HDR = struct.Struct("<IIII")
 
-PCAP_MAGIC_USEC = 0xA1B2C3D4
+PCAP_MAGIC_USEC = 0xA1B2C3D4  # «микросекундный» magic
 PCAP_VERSION_MAJOR = 2
 PCAP_VERSION_MINOR = 4
-LINKTYPE_ETHERNET = 1
+LINKTYPE_ETHERNET = 1         # DLT_EN10MB
 
 
 class PcapWriter:
-    """Write a classic pcap file; flushes after every packet record."""
+    """Пишет pcap-файл и делает flush после каждого пакета (файл валиден при краше)."""
 
     def __init__(
         self,
@@ -45,7 +47,7 @@ class PcapWriter:
         self.close()
 
     def open(self) -> None:
-        """Open the file in binary mode and write the 24-byte global header."""
+        """Открыть файл и сразу записать 24-байтный глобальный заголовок."""
         fh = self.path.open("wb")
         try:
             fh.write(
@@ -53,8 +55,8 @@ class PcapWriter:
                     PCAP_MAGIC_USEC,
                     PCAP_VERSION_MAJOR,
                     PCAP_VERSION_MINOR,
-                    0,  # thiszone
-                    0,  # sigfigs
+                    0,  # thiszone — смещение от UTC, нам не нужно
+                    0,  # sigfigs — точность timestamp, обычно 0
                     self.snaplen,
                     self.linktype,
                 )
@@ -67,7 +69,7 @@ class PcapWriter:
         self.written = 0
 
     def close(self) -> None:
-        """Close the underlying file if open."""
+        """Закрыть файл, если он открыт."""
         if self._file is not None:
             try:
                 self._file.close()
@@ -80,17 +82,15 @@ class PcapWriter:
         data: bytes,
         orig_len: int | None = None,
     ) -> None:
-        """Append one packet record and flush.
-
-        ``incl_len`` is ``min(len(data), snaplen)``. ``orig_len`` defaults to
-        the full (pre-truncation) length of ``data``.
-        """
+        """Дописать один пакет: заголовок записи + до snaplen байт данных."""
         if self._file is None:
-            raise RuntimeError("PcapWriter is not open")
+            raise RuntimeError("PcapWriter не открыт")
 
         if orig_len is None:
             orig_len = len(data)
         incl_len = min(len(data), self.snaplen)
+
+        # Делим наносекунды на секунды и микросекунды целой арифметикой (без float).
         ts_sec = ts_ns // 1_000_000_000
         ts_usec = (ts_ns % 1_000_000_000) // 1000
 

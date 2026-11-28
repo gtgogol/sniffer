@@ -1,4 +1,4 @@
-"""Entry point for ``python -m sniffer``."""
+"""Точка входа для python -m sniffer."""
 
 from __future__ import annotations
 

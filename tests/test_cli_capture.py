@@ -75,7 +75,7 @@ def test_run_capture_permission_error_message(
 
     assert rc == 1
     err = capsys.readouterr().err
-    assert "permission denied" in err.lower()
+    assert "отказ в доступе" in err.lower()
     assert "sudo python3 -m sniffer" in err
 
 

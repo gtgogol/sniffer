@@ -1,3 +1,3 @@
-"""Linux network packet sniffer (stdlib only)."""
+"""Сниффер сетевых пакетов для Linux (только стандартная библиотека)."""
 
 __version__ = "0.1.0"

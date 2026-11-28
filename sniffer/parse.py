@@ -1,4 +1,8 @@
-"""Ethernet / IPv4 / IPv6 / TCP / UDP header parsing."""
+"""Разбор заголовков Ethernet → IPv4/IPv6 → TCP/UDP.
+
+На укороченных или битых кадрах исключения наружу не пробрасываем:
+ставим флаги truncated / malformed и возвращаем то, что успели разобрать.
+"""
 
 from __future__ import annotations
 
@@ -6,15 +10,16 @@ import struct
 from dataclasses import dataclass
 from ipaddress import IPv4Address, IPv6Address, ip_address
 
-# EtherTypes / protocols
+# EtherType в Ethernet-заголовке
 ETHERTYPE_IPV4 = 0x0800
 ETHERTYPE_IPV6 = 0x86DD
-ETHERTYPE_VLAN = 0x8100
+ETHERTYPE_VLAN = 0x8100  # один тег 802.1Q
 
+# Номера протоколов в IP-заголовке / Next Header в IPv6
 PROTO_TCP = 6
 PROTO_UDP = 17
 
-# IPv6 extension headers we skip through.
+# Extension headers IPv6, которые просто «перелистываем» до TCP/UDP
 IPV6_HOPOPTS = 0
 IPV6_ROUTING = 43
 IPV6_FRAGMENT = 44
@@ -23,15 +28,17 @@ _IPV6_SKIP = frozenset(
     {IPV6_HOPOPTS, IPV6_ROUTING, IPV6_FRAGMENT, IPV6_DSTOPTS}
 )
 
-_ETH = struct.Struct("!6s6sH")
-_VLAN = struct.Struct("!HH")  # TCI, EtherType
-_IPV4 = struct.Struct("!BBHHHBBH4s4s")
-_IPV6 = struct.Struct("!IHBB16s16s")
+# Предкомпилированные раскладки (сетевой порядок байт — «!»).
+_ETH = struct.Struct("!6s6sH")          # dst MAC, src MAC, EtherType
+_VLAN = struct.Struct("!HH")            # TCI, внутренний EtherType
+_IPV4 = struct.Struct("!BBHHHBBH4s4s")  # фиксированная часть IPv4 (без options)
+_IPV6 = struct.Struct("!IHBB16s16s")    # фиксированный IPv6-заголовок
 _TCP = struct.Struct("!HHIIHHHH")
 _UDP = struct.Struct("!HHHH")
 
 
 def _mac_str(raw: bytes) -> str:
+    """AA:BB:CC:DD:EE:FF из 6 сырых байт."""
     return ":".join(f"{b:02x}" for b in raw)
 
 
@@ -40,13 +47,13 @@ class EthernetInfo:
     dst_mac: str
     src_mac: str
     ethertype: int
-    vlan_id: int | None = None
+    vlan_id: int | None = None  # заполняется только при 802.1Q
 
 
 @dataclass(slots=True)
 class IPv4Info:
     version: int
-    ihl: int
+    ihl: int              # длина заголовка в 32-битных словах (≥ 5)
     total_length: int
     ttl: int
     protocol: int
@@ -54,14 +61,14 @@ class IPv4Info:
     dst: IPv4Address
     identification: int
     flags: int
-    frag_offset: int
+    frag_offset: int      # в 8-байтных блоках; ≠ 0 → L4 не разбираем
 
 
 @dataclass(slots=True)
 class IPv6Info:
     version: int
     payload_length: int
-    next_header: int
+    next_header: int      # после пропуска extension headers — уже L4/unknown
     hop_limit: int
     src: IPv6Address
     dst: IPv6Address
@@ -73,12 +80,13 @@ class TCPInfo:
     dst_port: int
     seq: int
     ack: int
-    data_offset: int
+    data_offset: int      # длина TCP-заголовка в 32-битных словах
     flags: int
     window: int
 
     @property
     def flag_names(self) -> list[str]:
+        """Имена выставленных флагов в порядке FIN…CWR (как у tcpdump)."""
         names: list[str] = []
         mapping = (
             (0x01, "FIN"),
@@ -105,7 +113,7 @@ class UDPInfo:
 
 @dataclass(slots=True)
 class PacketInfo:
-    """Parsed view of a single frame. Missing layers are ``None``."""
+    """Результат разбора одного кадра. Нет слоя — поле None."""
 
     length: int
     ethernet: EthernetInfo | None = None
@@ -113,14 +121,15 @@ class PacketInfo:
     ipv6: IPv6Info | None = None
     tcp: TCPInfo | None = None
     udp: UDPInfo | None = None
-    truncated: bool = False
-    malformed: bool = False
+    truncated: bool = False   # не хватило байт до конца заголовка
+    malformed: bool = False   # заголовок есть, но поля противоречивы
 
 
 def parse(data: bytes | memoryview) -> PacketInfo:
-    """Parse L2–L4 headers. Never raises on truncated/malformed input."""
+    """Разобрать L2–L4. На плохих данных не падает — см. флаги в PacketInfo."""
     buf = memoryview(data)
     info = PacketInfo(length=len(buf))
+
     offset = _parse_ethernet(buf, info)
     if offset is None or info.ethernet is None:
         return info
@@ -130,10 +139,12 @@ def parse(data: bytes | memoryview) -> PacketInfo:
         _parse_ipv4(buf, offset, info)
     elif ethertype == ETHERTYPE_IPV6:
         _parse_ipv6(buf, offset, info)
+    # Другие EtherType (ARP и т.п.) оставляем только с Ethernet-слоем.
     return info
 
 
 def _need(buf: memoryview, offset: int, size: int, info: PacketInfo) -> bool:
+    """Проверить, что в буфере ещё есть size байт начиная с offset."""
     if offset + size > len(buf):
         info.truncated = True
         return False
@@ -141,14 +152,17 @@ def _need(buf: memoryview, offset: int, size: int, info: PacketInfo) -> bool:
 
 
 def _parse_ethernet(buf: memoryview, info: PacketInfo) -> int | None:
+    """Вернуть смещение сразу после L2 (с учётом одного VLAN-тега) или None."""
     if not _need(buf, 0, _ETH.size, info):
         return None
+
     dst, src, ethertype = _ETH.unpack_from(buf, 0)
     offset = _ETH.size
     vlan_id: int | None = None
 
     if ethertype == ETHERTYPE_VLAN:
         if not _need(buf, offset, _VLAN.size, info):
+            # Успели прочитать MAC'и, но тег обрезан — сохраняем что есть.
             info.ethernet = EthernetInfo(
                 dst_mac=_mac_str(dst),
                 src_mac=_mac_str(src),
@@ -156,7 +170,7 @@ def _parse_ethernet(buf: memoryview, info: PacketInfo) -> int | None:
             )
             return None
         tci, ethertype = _VLAN.unpack_from(buf, offset)
-        vlan_id = tci & 0x0FFF
+        vlan_id = tci & 0x0FFF  # младшие 12 бит — VLAN ID
         offset += _VLAN.size
 
     info.ethernet = EthernetInfo(
@@ -171,6 +185,7 @@ def _parse_ethernet(buf: memoryview, info: PacketInfo) -> int | None:
 def _parse_ipv4(buf: memoryview, offset: int, info: PacketInfo) -> None:
     if not _need(buf, offset, _IPV4.size, info):
         return
+
     (
         ver_ihl,
         _tos,
@@ -190,7 +205,7 @@ def _parse_ipv4(buf: memoryview, offset: int, info: PacketInfo) -> None:
         info.malformed = True
         return
 
-    header_len = ihl * 4
+    header_len = ihl * 4  # IHL — в 32-битных словах, плюс options
     if not _need(buf, offset, header_len, info):
         return
 
@@ -209,16 +224,16 @@ def _parse_ipv4(buf: memoryview, offset: int, info: PacketInfo) -> None:
         frag_offset=frag_offset,
     )
 
-    l4_offset = offset + header_len
-    # Non-first fragments are not dissected at L4.
+    # У не-первых фрагментов L4-заголовок может начинаться не с начала payload.
     if frag_offset != 0:
         return
-    _parse_l4(buf, l4_offset, protocol, info)
+    _parse_l4(buf, offset + header_len, protocol, info)
 
 
 def _parse_ipv6(buf: memoryview, offset: int, info: PacketInfo) -> None:
     if not _need(buf, offset, _IPV6.size, info):
         return
+
     vtf, payload_length, next_header, hop_limit, src_raw, dst_raw = (
         _IPV6.unpack_from(buf, offset)
     )
@@ -238,10 +253,11 @@ def _parse_ipv6(buf: memoryview, offset: int, info: PacketInfo) -> None:
 
     cursor = offset + _IPV6.size
     proto = next_header
-    # Walk known extension headers until TCP/UDP or unknown.
+
+    # Перелистываем известные extension headers, пока не дойдём до TCP/UDP.
     while proto in _IPV6_SKIP:
         if proto == IPV6_FRAGMENT:
-            # Fixed 8-byte Fragment header.
+            # Fragment header всегда 8 байт (в отличие от остальных).
             if not _need(buf, cursor, 8, info):
                 return
             frag_next = buf[cursor]
@@ -254,8 +270,8 @@ def _parse_ipv6(buf: memoryview, offset: int, info: PacketInfo) -> None:
                 return
             continue
 
-        # Hop-by-Hop / Routing / Dest Options: hdr_ext_len in 8-octet units
-        # excluding the first 8 bytes.
+        # Hop-by-Hop / Routing / Dest Options:
+        # длина = (hdr_ext_len + 1) * 8, где hdr_ext_len — без первых 8 байт.
         if not _need(buf, cursor, 2, info):
             return
         ext_next = buf[cursor]
@@ -315,5 +331,5 @@ def _parse_udp(buf: memoryview, offset: int, info: PacketInfo) -> None:
 
 
 def format_ip(addr: IPv4Address | IPv6Address) -> str:
-    """Return the canonical string form of an IP address."""
+    """Каноническая строка IP-адреса."""
     return str(ip_address(addr))
