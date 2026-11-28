@@ -24,7 +24,7 @@ IPV6_HOPOPTS = 0
 IPV6_ROUTING = 43
 IPV6_FRAGMENT = 44
 IPV6_DSTOPTS = 60
-_IPV6_SKIP = frozenset({IPV6_HOPOPTS, IPV6_ROUTING, IPV6_FRAGMENT, IPV6_DSTOPTS})
+IPV6_EXTENSION_HEADERS = frozenset({IPV6_HOPOPTS, IPV6_ROUTING, IPV6_FRAGMENT, IPV6_DSTOPTS})
 
 # Предкомпилированные раскладки (порядок байт big-endian — «!»).
 _ETH = struct.Struct("!6s6sH")          # dst MAC, src MAC, EtherType
@@ -253,7 +253,7 @@ def _parse_ipv6(buf: memoryview, offset: int, info: PacketInfo) -> None:
     proto = next_header
 
     # Перелистываем известные extension headers, пока не дойдём до TCP/UDP.
-    while proto in _IPV6_SKIP:
+    while proto in IPV6_EXTENSION_HEADERS:
         if proto == IPV6_FRAGMENT:
             # Fragment header всегда 8 байт (в отличие от остальных).
             if not _need(buf, cursor, 8, info):

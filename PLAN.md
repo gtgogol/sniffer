@@ -55,6 +55,7 @@ Stage-by-stage implementation plan. Mark completed items with `[x]`. Every stage
 - [x] `README.md` in Russian: installation, privileges (`sudo`), all flags, examples, limitations.
 
 ## Optional extensions (only after stage 7)
+- [x] `--stats`: top source IP, destination IP, and IP protocol after filtering.
 - [ ] `or`, `not`, parentheses in the filter.
 - [ ] LINKTYPE_LINUX_SLL for capturing on all interfaces, including non-Ethernet ones.
 - [ ] File rotation by size (`-C MB`).
@@ -66,3 +67,4 @@ The agent records deviations from `AGENTS.md` here, with the date and the reason
 
 - 2026-11-18: Stage 6 live capture benchmark (`ping -f` / `iperf3` on `lo`) was not run — host is macOS without `AF_PACKET`. Instead a parse micro-benchmark is in `tests/test_benchmark.py` (reported ~222k pps). Re-run on Linux with root to get real capture pps.
 - 2026-11-18: ICMP/ICMPv6 parsing, filter keyword `icmp`, and related tests/docs removed per project owner request. IP packets with proto 1/58 still show as `IPv4/IPv6 proto=N` without L4 details.
+- 2026-11-28: Add optional `--stats` for top source IP, destination IP, and IP protocol by packet count after filtering. Opt-in preserves the quiet pcap writer's fast path when no filter or statistics are requested.

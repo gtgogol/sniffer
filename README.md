@@ -30,7 +30,7 @@ Hint: run with root privileges, e.g. `sudo python3 -m sniffer ...`
 ## Флаги
 
 ```text
-python3 -m sniffer [-i IFACE] [-w FILE.pcap] [-c COUNT] [-s SNAPLEN] [-p] [-x] [-q] [-f FILTER]
+python3 -m sniffer [-i IFACE] [-w FILE.pcap] [-c COUNT] [-s SNAPLEN] [-p] [-x] [-q] [-f FILTER] [--stats]
 ```
 
 | Флаг | Смысл |
@@ -43,6 +43,7 @@ python3 -m sniffer [-i IFACE] [-w FILE.pcap] [-c COUNT] [-s SNAPLEN] [-p] [-x] [
 | `-x, --hex` | hex/ASCII-дамп каждого пакета (как `tcpdump -X`) |
 | `-q, --quiet` | не печатать пакеты (только файл и итоговая статистика) |
 | `-f, --filter` | простой фильтр (см. ниже) |
+| `--stats` | по завершении показать ведущие IP-адреса и IP-протокол |
 | `-h, --help` | справка |
 
 ## Фильтр
@@ -83,6 +84,14 @@ sniffer: captured=... passed=... written=... skipped=...
 ```
 
 `skipped` — кадры с не-Ethernet `hatype` (не пишутся в pcap). На `lo` дубликаты `PACKET_OUTGOING` отбрасываются.
+
+Чтобы узнать, откуда и куда шло больше всего пакетов, добавь `--stats`:
+
+```bash
+sudo python3 -m sniffer -i lo -q --stats -c 20
+```
+
+В конце в `stderr` появятся `top_src` (IP-адрес источника), `top_dst` (IP-адрес назначения) и `top_proto` (IP-протокол). Число в скобках — количество пакетов, прошедших фильтр. Считаются кадры с доступным IP-заголовком. Если протокол нельзя определить, кадр учитывается только в статистике адресов. При равенстве побеждает значение, которое встретилось первым. Символ `—` означает, что данных для показателя нет. В тихом режиме `--stats` включает разбор заголовков для сводки.
 
 ## Формат строки
 

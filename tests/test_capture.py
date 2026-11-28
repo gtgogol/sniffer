@@ -137,5 +137,5 @@ def test_read_timeout_returns_none(mock_socket_mod: MagicMock) -> None:
 
 def test_read_before_open_raises() -> None:
     cap = RawCapture(iface="eth0", promisc=False, snaplen=65535)
-    with pytest.raises(RuntimeError, match="not open"):
+    with pytest.raises(RuntimeError, match="RawCapture не открыт"):
         cap.read()

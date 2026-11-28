@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import signal
 import sys
+from collections import Counter
 from dataclasses import dataclass
+from ipaddress import IPv4Address, IPv6Address
 
 from sniffer.capture import (
     ARPHRD_ETHER,
@@ -16,7 +18,7 @@ from sniffer.capture import (
 )
 from sniffer.filter import Filter, FilterSyntaxError, parse_filter
 from sniffer.output import format_line, hexdump
-from sniffer.parse import parse
+from sniffer.parse import IPV6_EXTENSION_HEADERS, PROTO_TCP, PROTO_UDP, parse
 from sniffer.pcap_writer import PcapWriter
 
 # Обработчики сигналов только ставят флаг — из handler нельзя долго работать.
@@ -24,6 +26,7 @@ _stop_requested = False
 
 # В pcap пишем только Ethernet и loopback (оба дают Ethernet-кадры).
 _ETHER_HTYPES = frozenset({ARPHRD_ETHER, ARPHRD_LOOPBACK})
+_PROTOCOL_NAMES = {1: "ICMP", PROTO_TCP: "TCP", PROTO_UDP: "UDP", 58: "ICMPv6"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +41,7 @@ class Args:
     hex: bool
     quiet: bool
     filter: str | None
+    stats: bool = False
 
 
 def _positive_count(value: str) -> int:
@@ -121,6 +125,11 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="EXPR",
         help='фильтр пакетов, например "tcp and port 443"',
     )
+    parser.add_argument(
+        "--stats",
+        action="store_true",
+        help="показать самые частые IP-адреса источника, назначения и протокол",
+    )
     return parser
 
 
@@ -137,6 +146,7 @@ def parse_args(argv: list[str] | None = None) -> Args:
         hex=ns.hex,
         quiet=ns.quiet,
         filter=ns.filter,
+        stats=ns.stats,
     )
 
 
@@ -176,9 +186,11 @@ def run_capture(args: Args, packet_filter: Filter | None = None) -> int:
     skipped_non_eth = 0
     warned_ifaces: set[str] = set()
     writer: PcapWriter | None = None
+    sources: Counter[IPv4Address | IPv6Address] = Counter()
+    destinations: Counter[IPv4Address | IPv6Address] = Counter()
+    protocols: Counter[str] = Counter()
 
-    # При -q без фильтра парсинг не нужен — пишем байты сразу в pcap.
-    need_parse = (not args.quiet) or (packet_filter is not None)
+    need_parse = not args.quiet or packet_filter is not None or args.stats
 
     try:
         if args.write is not None:
@@ -216,6 +228,23 @@ def run_capture(args: Args, packet_filter: Filter | None = None) -> int:
 
                 passed += 1
 
+                if args.stats and info is not None:
+                    ip = info.ipv4 or info.ipv6
+                    if ip is not None:
+                        sources[ip.src] += 1
+                        destinations[ip.dst] += 1
+                    if info.ipv4 is not None:
+                        protocol = info.ipv4.protocol
+                    elif (
+                        info.ipv6 is not None
+                        and info.ipv6.next_header not in IPV6_EXTENSION_HEADERS
+                    ):
+                        protocol = info.ipv6.next_header
+                    else:
+                        protocol = None
+                    if protocol is not None:
+                        protocols[_PROTOCOL_NAMES.get(protocol) or f"proto={protocol}"] += 1
+
                 if writer is not None:
                     writer.write(pkt.time_ns, pkt.data, orig_len=pkt.orig_len)
                     written = writer.written
@@ -249,6 +278,15 @@ def run_capture(args: Args, packet_filter: Filter | None = None) -> int:
         f"written={written} skipped={skipped_non_eth}",
         file=sys.stderr,
     )
+    if args.stats:
+        for label, counts in (
+            ("top_src", sources),
+            ("top_dst", destinations),
+            ("top_proto", protocols),
+        ):
+            top = counts.most_common(1)
+            value = f"{top[0][0]} ({top[0][1]})" if top else "—"
+            print(f"sniffer: {label}={value}", file=sys.stderr)
     return 0
 
 

@@ -88,7 +88,7 @@ def test_explicit_orig_len(tmp_path: Path) -> None:
 
 def test_write_before_open_raises(tmp_path: Path) -> None:
     writer = PcapWriter(tmp_path / "x.pcap", snaplen=100)
-    with pytest.raises(RuntimeError, match="not open"):
+    with pytest.raises(RuntimeError, match="PcapWriter не открыт"):
         writer.write(0, b"x")
 
 

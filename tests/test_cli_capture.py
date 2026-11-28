@@ -10,6 +10,7 @@ import pytest
 from sniffer import cli
 from sniffer.capture import RawPacket
 from sniffer.cli import Args, run_capture
+from tests.packets import IPV4_WITH_OPTIONS, IPV6_HOP_BY_HOP, TCP_IPV4_SYN, UDP_IPV6_DNS
 
 
 def _args(**kwargs: object) -> Args:
@@ -112,13 +113,45 @@ def test_run_capture_writes_pcap(
     with (
         patch("sniffer.cli.RawCapture", return_value=cap),
         patch("sniffer.cli._install_signal_handlers"),
+        patch("sniffer.cli.parse") as parse,
     ):
         rc = run_capture(_args(count=2, quiet=True, write=str(out)))
 
     assert rc == 0
+    parse.assert_not_called()
     assert out.is_file()
     assert out.stat().st_size == 24 + 16 + 10 + 16 + 10
     assert "written=2" in capsys.readouterr().err
+
+
+def test_traffic_stats_count_only_matching_ip_packets(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    frames = (
+        TCP_IPV4_SYN, TCP_IPV4_SYN, TCP_IPV4_SYN, TCP_IPV4_SYN,
+        UDP_IPV6_DNS, IPV4_WITH_OPTIONS, IPV6_HOP_BY_HOP,
+    )
+    cap = MagicMock()
+    cap.__enter__.return_value = cap
+    cap.read.side_effect = [
+        RawPacket(frame, 0, "lo", 0, 772, len(frame)) for frame in frames
+    ]
+
+    with (
+        patch("sniffer.cli.RawCapture", return_value=cap),
+        patch("sniffer.cli._install_signal_handlers"),
+    ):
+        rc = cli.main(["--stats", "-q", "-c", "3", "-f", "port 53"])
+
+    assert rc == 0
+    out = capsys.readouterr()
+    assert out.out == ""
+    assert out.err.splitlines() == [
+        "sniffer: captured=7 passed=3 written=0 skipped=0",
+        "sniffer: top_src=2001:db8::1 (2)",
+        "sniffer: top_dst=2001:db8::2 (2)",
+        "sniffer: top_proto=UDP (3)",
+    ]
 
 
 def test_loopback_outgoing_dropped(capsys: pytest.CaptureFixture[str]) -> None:
@@ -145,14 +178,20 @@ def test_loopback_outgoing_dropped(capsys: pytest.CaptureFixture[str]) -> None:
     assert "passed=1" in err
 
 
-def test_stop_flag_exits_loop(capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("frames", [[], [IPV6_HOP_BY_HOP[:54]]])
+def test_stop_flag_exits_loop(
+    capsys: pytest.CaptureFixture[str], frames: list[bytes],
+) -> None:
     cap = MagicMock()
     cap.__enter__.return_value = cap
     cap.__exit__.return_value = None
+    packets = iter([RawPacket(frame, 0, "lo", 0, 772, len(frame)) for frame in frames])
 
     def _read() -> RawPacket | None:
-        cli._stop_requested = True
-        return None
+        pkt = next(packets, None)
+        if pkt is None:
+            cli._stop_requested = True
+        return pkt
 
     cap.read.side_effect = _read
 
@@ -160,7 +199,13 @@ def test_stop_flag_exits_loop(capsys: pytest.CaptureFixture[str]) -> None:
         patch("sniffer.cli.RawCapture", return_value=cap),
         patch("sniffer.cli._install_signal_handlers"),
     ):
-        rc = run_capture(_args(count=None))
+        rc = run_capture(_args(count=None, quiet=True, stats=True))
 
     assert rc == 0
-    assert "captured=0" in capsys.readouterr().err
+    out = capsys.readouterr()
+    assert out.out == ""
+    err = out.err
+    assert f"captured={len(frames)}" in err
+    assert ("top_src=2001:db8::1 (1)" if frames else "top_src=—") in err
+    assert ("top_dst=2001:db8::2 (1)" if frames else "top_dst=—") in err
+    assert "top_proto=—" in err
