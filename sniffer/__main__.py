@@ -1,5 +1,3 @@
-"""Точка входа для python -m sniffer."""
-
 from __future__ import annotations
 
 from sniffer.cli import main

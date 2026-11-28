@@ -1,4 +1,4 @@
-"""Tests for CLI argument parsing."""
+"""Тесты разбора аргументов CLI."""
 
 from __future__ import annotations
 

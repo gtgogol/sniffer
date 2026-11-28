@@ -1,4 +1,4 @@
-"""Tests for one-line summaries and hex dumps."""
+"""Тесты однострочных сводок и hex-дампов."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from tests.packets import (
 def _pkt(data: bytes, ifname: str = "eth0") -> RawPacket:
     return RawPacket(
         data=data,
-        time_ns=1_700_000_000_789_012_000,  # -> local time depends on TZ
+        time_ns=1_700_000_000_789_012_000,  # → локальное время зависит от TZ
         ifname=ifname,
         pkttype=0,
         hatype=1,
@@ -71,8 +71,8 @@ def test_hexdump_tcpdump_style() -> None:
     assert len(lines) == 2
     assert lines[0].startswith("0x0000:")
     assert lines[1].startswith("0x0010:")
-    # First line: 8 hex groups covering 16 bytes.
+    # Первая строка: 8 hex-групп на 16 байт.
     assert "0001 0203 0405 0607 0809 0a0b 0c0d 0e0f" in lines[0]
-    # ASCII column: non-printable -> '.'
+    # ASCII-колонка: непечатные → '.'
     assert lines[0].endswith("................")
     assert "1011 1213" in lines[1]

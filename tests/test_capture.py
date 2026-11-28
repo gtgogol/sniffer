@@ -1,4 +1,4 @@
-"""Tests for AF_PACKET RawCapture (mocked socket; no root required)."""
+"""Тесты AF_PACKET RawCapture (сокет замокан; root не нужен)."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def _fake_addr(
 
 @pytest.fixture
 def mock_socket_mod() -> MagicMock:
-    """Patch socket module pieces used by RawCapture."""
+    """Подменить части модуля socket, которыми пользуется RawCapture."""
     with (
         patch("sniffer.capture.socket.AF_PACKET", 17, create=True),
         patch("sniffer.capture.socket.socket") as sock_cls,
@@ -112,7 +112,7 @@ def test_read_truncates_preserves_orig_len(mock_socket_mod: MagicMock) -> None:
     snaplen = 32
 
     def _recvinto(buf: memoryview, nbytes: int, flags: int = 0) -> tuple:
-        # Wire length 100, only snaplen bytes fit in the buffer.
+        # Длина на проводе 100, в буфер влезает только snaplen байт.
         chunk = b"\xaa" * snaplen
         buf[:snaplen] = chunk
         return (100, _fake_addr("eth0"))

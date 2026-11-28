@@ -7,7 +7,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import BinaryIO, Self
 
-# Формат заголовков зафиксирован little-endian («<»), как требует AGENTS.md.
+# Формат заголовков зафиксирован little-endian («<»).
 # Глобальный заголовок: magic, major, minor, thiszone, sigfigs, snaplen, linktype.
 _GLOBAL_HDR = struct.Struct("<IHHiIII")
 # Заголовок записи: ts_sec, ts_usec, incl_len, orig_len.
@@ -22,12 +22,7 @@ LINKTYPE_ETHERNET = 1         # DLT_EN10MB
 class PcapWriter:
     """Пишет pcap-файл и делает flush после каждого пакета (файл валиден при краше)."""
 
-    def __init__(
-        self,
-        path: str | Path,
-        snaplen: int,
-        linktype: int = LINKTYPE_ETHERNET,
-    ) -> None:
+    def __init__(self, path: str | Path, snaplen: int, linktype: int = LINKTYPE_ETHERNET) -> None:
         self.path = Path(path)
         self.snaplen = snaplen
         self.linktype = linktype
@@ -90,7 +85,7 @@ class PcapWriter:
             orig_len = len(data)
         incl_len = min(len(data), self.snaplen)
 
-        # Делим наносекунды на секунды и микросекунды целой арифметикой (без float).
+        # Делим наносекунды на секунды и микросекунды.
         ts_sec = ts_ns // 1_000_000_000
         ts_usec = (ts_ns % 1_000_000_000) // 1000
 

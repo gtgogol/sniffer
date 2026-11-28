@@ -1,10 +1,11 @@
-"""Hand-crafted reference frames for parser tests (no scapy at runtime)."""
+"""Ручные эталонные кадры для тестов парсера (без scapy в runtime)."""
 
 from __future__ import annotations
 
 import struct
 
-# --- helpers -----------------------------------------------------------------
+# --- вспомогательные функции -------------------------------------------------
+
 
 def _mac(text: str) -> bytes:
     return bytes(int(p, 16) for p in text.split(":"))
@@ -21,7 +22,7 @@ def _ethernet(dst: str, src: str, ethertype: int, payload: bytes) -> bytes:
 def _vlan_ethernet(
     dst: str, src: str, vlan_id: int, ethertype: int, payload: bytes
 ) -> bytes:
-    # 802.1Q: EtherType 0x8100, then TCI, then inner EtherType.
+    # 802.1Q: EtherType 0x8100, затем TCI, затем внутренний EtherType.
     tci = vlan_id & 0x0FFF
     return (
         _mac(dst)
@@ -39,7 +40,7 @@ def _ipv4_header(
     total_length: int,
     ttl: int = 64,
     identification: int = 0xABCD,
-    flags_frag: int = 0x4000,  # DF set, offset 0
+    flags_frag: int = 0x4000,  # DF установлен, offset 0
     ihl: int = 5,
     options: bytes = b"",
 ) -> bytes:
@@ -53,13 +54,13 @@ def _ipv4_header(
         flags_frag,
         ttl,
         protocol,
-        0,  # checksum (unchecked by our parser)
+        0,  # checksum (наш парсер его не проверяет)
         _ipv4(src),
         _ipv4(dst),
     )
     if options:
         header += options
-        # Pad options to 4-byte multiple already expected via ihl.
+        # Дополнение options до кратности 4 байт уже заложено в ihl.
     return header
 
 
@@ -104,7 +105,7 @@ def _ipv6_header(
     return struct.pack("!IHBB", vtf, payload_length, next_header, hop_limit) + src + dst
 
 
-# --- reference packets -------------------------------------------------------
+# --- эталонные пакеты --------------------------------------------------------
 
 TCP_IPV4_SYN = _ethernet(
     "02:00:00:00:00:01",
@@ -119,7 +120,7 @@ TCP_IPV4_SYN = _ethernet(
     + _tcp_header(sport=51234, dport=443, flags=0x02),
 )
 
-# Minimal DNS-like UDP over IPv6 (no real DNS payload required).
+# Минимальный UDP поверх IPv6 «как DNS» (реальный DNS payload не нужен).
 _IPV6_SRC = bytes.fromhex("20010db8000000000000000000000001")
 _IPV6_DST = bytes.fromhex("20010db8000000000000000000000002")
 _UDP_DNS = _udp_header(sport=53000, dport=53, length=8)
@@ -136,7 +137,7 @@ UDP_IPV6_DNS = _ethernet(
     + _UDP_DNS,
 )
 
-# VLAN-tagged IPv4 TCP SYN (same L3/L4 as TCP_IPV4_SYN).
+# IPv4 TCP SYN с VLAN-тегом (тот же L3/L4, что у TCP_IPV4_SYN).
 VLAN_TCP_IPV4 = _vlan_ethernet(
     "02:00:00:00:00:01",
     "02:00:00:00:00:02",
@@ -151,8 +152,8 @@ VLAN_TCP_IPV4 = _vlan_ethernet(
     + _tcp_header(sport=51234, dport=443, flags=0x02),
 )
 
-# IPv4 with 4 bytes of options => IHL=6.
-_IP_OPTS = b"\x01\x01\x01\x00"  # NOPs + EOL-ish padding
+# IPv4 с 4 байтами options => IHL=6.
+_IP_OPTS = b"\x01\x01\x01\x00"  # NOP'ы + padding в духе EOL
 IPV4_WITH_OPTIONS = _ethernet(
     "02:00:00:00:00:01",
     "02:00:00:00:00:02",
@@ -168,8 +169,8 @@ IPV4_WITH_OPTIONS = _ethernet(
     + _udp_header(sport=12345, dport=53, length=8),
 )
 
-# IPv6 with Hop-by-Hop extension then UDP.
-# Hop-by-Hop: next_header=17 (UDP), hdr_ext_len=0 => 8 bytes total.
+# IPv6 с Hop-by-Hop, затем UDP.
+# Hop-by-Hop: next_header=17 (UDP), hdr_ext_len=0 => всего 8 байт.
 _HBH = struct.pack("!BB", 17, 0) + b"\x00" * 6
 _UDP_AFTER_HBH = _udp_header(sport=40000, dport=53, length=8)
 IPV6_HOP_BY_HOP = _ethernet(
@@ -186,7 +187,7 @@ IPV6_HOP_BY_HOP = _ethernet(
     + _UDP_AFTER_HBH,
 )
 
-# Unknown EtherType (ARP) — L3/L4 absent.
+# Неизвестный EtherType (ARP) — L3/L4 нет.
 ARP_FRAME = _ethernet(
     "ff:ff:ff:ff:ff:ff",
     "02:00:00:00:00:09",
@@ -194,7 +195,7 @@ ARP_FRAME = _ethernet(
     b"\x00" * 28,
 )
 
-# IPv4 fragment (offset != 0) — L4 must not be parsed.
+# Фрагмент IPv4 (offset != 0) — L4 разбирать нельзя.
 IPV4_FRAGMENT = _ethernet(
     "02:00:00:00:00:01",
     "02:00:00:00:00:02",
@@ -204,7 +205,7 @@ IPV4_FRAGMENT = _ethernet(
         dst="192.168.0.2",
         protocol=6,
         total_length=40,
-        flags_frag=0x0001,  # offset=1 (8-byte units), MF=0
+        flags_frag=0x0001,  # offset=1 (блоки по 8 байт), MF=0
     )
     + _tcp_header(sport=1, dport=2, flags=0x10),
 )

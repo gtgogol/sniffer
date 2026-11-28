@@ -44,9 +44,7 @@ def _positive_count(value: str) -> int:
     try:
         count = int(value)
     except ValueError as exc:
-        raise argparse.ArgumentTypeError(
-            f"неверное целое число: {value!r}"
-        ) from exc
+        raise argparse.ArgumentTypeError(f"неверное целое число: {value!r}") from exc
     if count <= 0:
         raise argparse.ArgumentTypeError(f"count должен быть > 0, получено {count}")
     return count
@@ -56,13 +54,9 @@ def _snaplen(value: str) -> int:
     try:
         snaplen = int(value)
     except ValueError as exc:
-        raise argparse.ArgumentTypeError(
-            f"неверное целое число: {value!r}"
-        ) from exc
+        raise argparse.ArgumentTypeError(f"неверное целое число: {value!r}") from exc
     if not 1 <= snaplen <= 262144:
-        raise argparse.ArgumentTypeError(
-            f"snaplen должен быть в диапазоне 1..262144, получено {snaplen}"
-        )
+        raise argparse.ArgumentTypeError(f"snaplen должен быть в диапазоне 1..262144, получено {snaplen}")
     return snaplen
 
 
@@ -191,11 +185,7 @@ def run_capture(args: Args, packet_filter: Filter | None = None) -> int:
             writer = PcapWriter(args.write, snaplen=args.snaplen)
             writer.open()
 
-        with RawCapture(
-            iface=args.interface,
-            promisc=args.promisc,
-            snaplen=args.snaplen,
-        ) as cap:
+        with RawCapture(iface=args.interface, promisc=args.promisc, snaplen=args.snaplen,) as cap:
             while not _stop_requested:
                 pkt = cap.read()
                 if pkt is None:
@@ -206,7 +196,7 @@ def run_capture(args: Args, packet_filter: Filter | None = None) -> int:
 
                 captured += 1
 
-                # Классический pcap у нас только для Ethernet-кадров.
+                # Пропуск не Ethernet кадров
                 if not _is_ethernet_frame(pkt):
                     skipped_non_eth += 1
                     if pkt.ifname not in warned_ifaces:

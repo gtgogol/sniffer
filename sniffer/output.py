@@ -66,7 +66,7 @@ def _quality_tags(info: PacketInfo) -> list[str]:
 
 
 def hexdump(data: bytes) -> str:
-    """Hex/ASCII-дамп в стиле tcpdump -X: по 16 байт в строке."""
+    """Hex/ASCII-дамп: по 16 байт в строке."""
     lines: list[str] = []
     for offset in range(0, len(data), 16):
         chunk = data[offset : offset + 16]

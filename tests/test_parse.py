@@ -1,4 +1,4 @@
-"""Tests for header parsing against hand-crafted reference frames."""
+"""Тесты разбора заголовков по ручным эталонным кадрам."""
 
 from __future__ import annotations
 
@@ -125,9 +125,9 @@ def test_empty_buffer() -> None:
 
 
 def test_malformed_ipv4_ihl() -> None:
-    # Ethernet + IPv4 with IHL=3 (invalid).
+    # Ethernet + IPv4 с IHL=3 (недопустимо).
     eth = bytes.fromhex("0200000000010200000000020800")
-    # version=4, ihl=3, rest zeros / minimal
+    # version=4, ihl=3, остальное нули / минимум
     bad = eth + bytes([0x43]) + b"\x00" * 19
     info = parse(bad)
     assert info.malformed

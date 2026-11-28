@@ -1,4 +1,4 @@
-"""Tests for classic libpcap writer (pure bytes; no root)."""
+"""Тесты записи классического libpcap (чистые байты; без root)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import pytest
 
 from sniffer.pcap_writer import PcapWriter
 
-# Fixed little-endian layouts from AGENTS.md.
+# Фиксированные little-endian раскладки из AGENTS.md.
 _GLOBAL = struct.Struct("<IHHiIII")
 _RECORD = struct.Struct("<IIII")
 
@@ -39,8 +39,8 @@ def test_writes_global_header_and_two_records(tmp_path: Path) -> None:
     path = tmp_path / "out.pcap"
     pkt1 = b"\x00" * 60
     pkt2 = b"\xff" * 100
-    ts1 = 1_700_000_000_123_456_789  # -> sec=1700000000, usec=123456
-    ts2 = 1_700_000_001_999_999_999  # -> sec=1700000001, usec=999999
+    ts1 = 1_700_000_000_123_456_789  # → sec=1700000000, usec=123456
+    ts2 = 1_700_000_001_999_999_999  # → sec=1700000001, usec=999999
     snaplen = 65535
 
     with PcapWriter(path, snaplen=snaplen) as writer:
@@ -62,7 +62,7 @@ def test_writes_global_header_and_two_records(tmp_path: Path) -> None:
 def test_truncates_to_snaplen_keeps_orig_len(tmp_path: Path) -> None:
     path = tmp_path / "trunc.pcap"
     data = bytes(range(256))
-    ts_ns = 42_000_000_000  # exact seconds, usec=0
+    ts_ns = 42_000_000_000  # ровные секунды, usec=0
     snaplen = 64
 
     with PcapWriter(path, snaplen=snaplen) as writer:
@@ -70,7 +70,7 @@ def test_truncates_to_snaplen_keeps_orig_len(tmp_path: Path) -> None:
 
     raw = path.read_bytes()
     assert raw == _expected_file(snaplen, [(ts_ns, data, len(data))])
-    # Record header: incl_len=64, orig_len=256
+    # Заголовок записи: incl_len=64, orig_len=256
     ts_sec, ts_usec, incl_len, orig_len = _RECORD.unpack_from(raw, 24)
     assert (ts_sec, ts_usec, incl_len, orig_len) == (42, 0, 64, 256)
     assert raw[40:] == data[:64]
@@ -109,7 +109,7 @@ def test_custom_linktype(tmp_path: Path) -> None:
 
 
 def test_roundtrip_scapy_or_dpkt(tmp_path: Path) -> None:
-    """If scapy or dpkt is installed, re-read the file and compare payloads."""
+    """Если установлены scapy или dpkt — перечитать файл и сравнить payload."""
     path = tmp_path / "rt.pcap"
     payloads = [b"\xaa" * 32, b"\xbb" * 48]
     timestamps = [1_650_000_000_000_000_000, 1_650_000_001_500_000_000]

@@ -24,11 +24,9 @@ IPV6_HOPOPTS = 0
 IPV6_ROUTING = 43
 IPV6_FRAGMENT = 44
 IPV6_DSTOPTS = 60
-_IPV6_SKIP = frozenset(
-    {IPV6_HOPOPTS, IPV6_ROUTING, IPV6_FRAGMENT, IPV6_DSTOPTS}
-)
+_IPV6_SKIP = frozenset({IPV6_HOPOPTS, IPV6_ROUTING, IPV6_FRAGMENT, IPV6_DSTOPTS})
 
-# Предкомпилированные раскладки (сетевой порядок байт — «!»).
+# Предкомпилированные раскладки (порядок байт big-endian — «!»).
 _ETH = struct.Struct("!6s6sH")          # dst MAC, src MAC, EtherType
 _VLAN = struct.Struct("!HH")            # TCI, внутренний EtherType
 _IPV4 = struct.Struct("!BBHHHBBH4s4s")  # фиксированная часть IPv4 (без options)

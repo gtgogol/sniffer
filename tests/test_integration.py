@@ -1,4 +1,4 @@
-"""Integration tests that need Linux + root (skipped otherwise)."""
+"""Интеграционные тесты: нужны Linux + root (иначе skip)."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ def _tcpdump_count(path: Path) -> int:
         capture_output=True,
         text=True,
     )
-    # tcpdump prints one line per packet to stdout when reading a file.
+    # tcpdump при чтении файла печатает по одной строке на пакет в stdout.
     lines = [ln for ln in proc.stdout.splitlines() if ln.strip()]
     return len(lines)
 
@@ -156,7 +156,7 @@ def test_filter_udp_port(out_pcap: Path) -> None:
         text=True,
     )
     time.sleep(0.3)
-    # Noise on another port, then matching UDP.
+    # Шум на другом порту, затем подходящий UDP.
     _generate_udp(port + 1, count=5)
     _generate_udp(port, count=5)
     try:

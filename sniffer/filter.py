@@ -180,9 +180,7 @@ def _parse_conditions(tokens: list[str]) -> list[_Condition]:
             direction = tok
             i += 1
             if i >= len(tokens):
-                raise FilterSyntaxError(
-                    f"ожидался 'host' или 'port' после '{direction}'"
-                )
+                raise FilterSyntaxError(f"ожидался 'host' или 'port' после '{direction}'")
             kind = tokens[i]
             if kind == "host":
                 i += 1

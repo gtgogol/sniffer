@@ -1,4 +1,4 @@
-"""Tests for the simple and-joined packet filter."""
+"""Тесты простого фильтра пакетов (условия через and)."""
 
 from __future__ import annotations
 

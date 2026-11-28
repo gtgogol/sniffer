@@ -1,4 +1,4 @@
-"""Tests for the CLI capture loop (mocked RawCapture)."""
+"""Тесты цикла захвата CLI (RawCapture замокан)."""
 
 from __future__ import annotations
 
@@ -127,7 +127,7 @@ def test_loopback_outgoing_dropped(capsys: pytest.CaptureFixture[str]) -> None:
     cap = MagicMock()
     cap.__enter__.return_value = cap
     cap.__exit__.return_value = None
-    # OUTGOING duplicate then a real ingress frame.
+    # Сначала дубликат OUTGOING, затем реальный входящий кадр.
     cap.read.side_effect = [
         _pkt(1, pkttype=PACKET_OUTGOING, hatype=772),
         _pkt(2, pkttype=0, hatype=772),
